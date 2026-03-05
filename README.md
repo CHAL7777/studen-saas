@@ -53,18 +53,19 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 1. Push this repo to GitHub/GitLab/Bitbucket.
 2. In Vercel, click **Add New Project** and import the repo.
 3. Keep framework preset as **Next.js**.
-4. Add these environment variables in Vercel Project Settings:
+4. In **Build & Development Settings**, set **Build Command** to `npm run vercel-build`.
+5. Add these environment variables in Vercel Project Settings:
    - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`
    - `CLERK_SECRET_KEY`
    - `DATABASE_URL` (Supabase pooler URL)
    - `DIRECT_URL` (Supabase direct URL, for Prisma CLI commands)
    - `API_KEY` (or `HUGGINGFACE_API_KEY`)
    - `HF_MODEL` (optional; defaults are built in)
-5. Deploy.
+6. Deploy.
 
 Notes:
 - `postinstall` runs `prisma generate` automatically during Vercel build.
-- After first deploy, apply schema once with `npx prisma db push` (or `npx prisma migrate deploy` if you use migrations).
+- `npm run vercel-build` runs `prisma db push` before `next build` on each deploy.
 - This project resolves Prisma CLI datasource as `DIRECT_URL` first, then `DATABASE_URL`.
 
 Reference: [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying)
