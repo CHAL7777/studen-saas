@@ -1,0 +1,180 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "binary"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AssignmentPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum GroupRole {
+  OWNER
+  MEMBER
+}
+
+model User {
+  id        String   @id @default(uuid())
+  clerkId   String   @unique
+  email     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subjects     Subject[]
+  assignments  Assignment[]
+  exams        Exam[]
+  studyLogs    StudyLog[]
+  notes        Note[]
+  decks        Deck[]
+  groups       Group[]
+  groupMembers GroupMember[]
+}
+
+model Subject {
+  id        String   @id @default(uuid())
+  name      String
+  color     String   @default("#3b82f6")
+  userId    String
+  user      User     @relation(fields: [userId], references: [clerkId], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assignments Assignment[]
+  exams       Exam[]
+  studyLogs   StudyLog[]
+  decks       Deck[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model Assignment {
+  id        String             @id @default(uuid())
+  title     String
+  dueDate   DateTime
+  completed Boolean            @default(false)
+  priority  AssignmentPriority @default(MEDIUM)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  subjectId String
+  subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [clerkId], onDelete: Cascade)
+
+  @@index([subjectId])
+  @@index([userId])
+  @@index([userId, completed, dueDate])
+}
+
+model Exam {
+  id        String   @id @default(uuid())
+  title     String
+  date      DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subjectId String
+  subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [clerkId], onDelete: Cascade)
+
+  @@index([subjectId])
+  @@index([userId])
+  @@index([userId, date])
+}
+
+model StudyLog {
+  id        String   @id @default(uuid())
+  duration  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subjectId String
+  subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [clerkId], onDelete: Cascade)
+
+  @@index([subjectId])
+  @@index([userId])
+  @@index([userId, createdAt])
+}
+
+model Note {
+  id        String   @id @default(uuid())
+  title     String
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  userId    String
+  user      User     @relation(fields: [userId], references: [clerkId], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([updatedAt])
+}
+
+model Deck {
+  id        String   @id @default(uuid())
+  title     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subjectId String
+  subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [clerkId], onDelete: Cascade)
+
+  cards Card[]
+
+  @@unique([subjectId, title])
+  @@index([subjectId])
+  @@index([userId])
+}
+
+model Card {
+  id        String   @id @default(uuid())
+  front     String   @db.Text
+  back      String   @db.Text
+  mastery   Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deckId String
+  deck   Deck   @relation(fields: [deckId], references: [id], onDelete: Cascade)
+
+  @@index([deckId])
+}
+
+model Group {
+  id          String        @id @default(uuid())
+  name        String
+  description String?
+  inviteCode  String        @unique @default(uuid())
+  userId      String
+  user        User          @relation(fields: [userId], references: [clerkId], onDelete: Cascade)
+  updatedAt   DateTime      @updatedAt
+  members     GroupMember[]
+  createdAt   DateTime      @default(now())
+
+  @@index([userId])
+}
+
+model GroupMember {
+  id       String    @id @default(uuid())
+  role     GroupRole @default(MEMBER)
+  joinedAt DateTime  @default(now())
+  userId   String
+  user     User      @relation(fields: [userId], references: [clerkId], onDelete: Cascade)
+  groupId  String
+  group    Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([groupId])
+  @@index([userId])
+}
