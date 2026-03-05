@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 
 declare global {
   var prisma: PrismaClient | undefined;
@@ -18,7 +19,24 @@ const getPrismaClient = (): PrismaClient => {
     if (accelerateUrl) {
       globalThis.prisma = new PrismaClient({ accelerateUrl });
     } else {
-      globalThis.prisma = new PrismaClient();
+      if (!databaseUrl) {
+        throw new Error("DATABASE_URL is required when PRISMA_ACCELERATE_URL is not set.");
+      }
+
+      const connectionString = (() => {
+        const parsed = new URL(databaseUrl);
+        const sslMode = parsed.searchParams.get("sslmode");
+        const hasCompatFlag = parsed.searchParams.has("uselibpqcompat");
+
+        if (sslMode === "require" && !hasCompatFlag) {
+          parsed.searchParams.set("uselibpqcompat", "true");
+        }
+
+        return parsed.toString();
+      })();
+
+      const adapter = new PrismaPg({ connectionString });
+      globalThis.prisma = new PrismaClient({ adapter });
     }
   }
 
