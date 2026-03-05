@@ -23,13 +23,21 @@ const CLERK_COOKIE_NAMES = [
   "__clerk_handshake",
 ];
 
+const decodeJwtPayload = (value: string) => {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padding = (4 - (base64.length % 4)) % 4;
+  const padded = `${base64}${"=".repeat(padding)}`;
+  const binary = atob(padded);
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+};
+
 const isSessionJwtExpired = (jwt: string) => {
   const parts = jwt.split(".");
   if (parts.length !== 3) return false;
 
   try {
-    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const payload = JSON.parse(Buffer.from(base64, "base64").toString("utf8")) as {
+    const payload = JSON.parse(decodeJwtPayload(parts[1])) as {
       exp?: number;
     };
 

@@ -1,4 +1,5 @@
 import { auth } from "@clerk/nextjs/server";
+import type { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { AssignmentItem } from "@/components/assignments/assignment-item";
@@ -36,11 +37,15 @@ type Recommendation = {
   tone: "critical" | "focus" | "growth";
 };
 
+type AssignmentWithSubject = Prisma.AssignmentGetPayload<{
+  include: { subject: true };
+}>;
+
 export default async function AssignmentsPage() {
   const { userId, sessionClaims } = await auth();
   if (!userId) redirect("/");
 
-  const assignments = await db.assignment.findMany({
+  const assignments: AssignmentWithSubject[] = await db.assignment.findMany({
     where: { userId },
     include: { subject: true },
     orderBy: [{ completed: "asc" }, { dueDate: "asc" }, { updatedAt: "desc" }],

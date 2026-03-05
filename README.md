@@ -28,8 +28,12 @@ Create a `.env` file with:
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=...
 CLERK_SECRET_KEY=...
 
-# Use one of these Prisma options:
-DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/DB_NAME?schema=public"
+# Prisma runtime URL (use pooled URL on Supabase/Vercel):
+DATABASE_URL="postgresql://USER:PASSWORD@HOST:6543/postgres?pgbouncer=true&connection_limit=1&sslmode=require"
+
+# Prisma CLI URL for db push / migrate (use direct URL on Supabase):
+DIRECT_URL="postgresql://USER:PASSWORD@HOST:5432/postgres?sslmode=require"
+
 # PRISMA_ACCELERATE_URL="prisma://accelerate.prisma-data.net/?api_key=..."
 ```
 
@@ -46,8 +50,21 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 
 ## Deploy on Vercel
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. Push this repo to GitHub/GitLab/Bitbucket.
+2. In Vercel, click **Add New Project** and import the repo.
+3. Keep framework preset as **Next.js**.
+4. Add these environment variables in Vercel Project Settings:
+   - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`
+   - `CLERK_SECRET_KEY`
+   - `DATABASE_URL` (Supabase pooler URL)
+   - `DIRECT_URL` (Supabase direct URL, for Prisma CLI commands)
+   - `API_KEY` (or `HUGGINGFACE_API_KEY`)
+   - `HF_MODEL` (optional; defaults are built in)
+5. Deploy.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-# s-saas
-# studen-saas
+Notes:
+- `postinstall` runs `prisma generate` automatically during Vercel build.
+- After first deploy, apply schema once with `npx prisma db push` (or `npx prisma migrate deploy` if you use migrations).
+- This project resolves Prisma CLI datasource as `DIRECT_URL` first, then `DATABASE_URL`.
+
+Reference: [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying)
