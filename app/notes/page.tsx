@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { FileText, Lightbulb, PenLine, Plus, Sparkles, TrendingUp } from "lucide-react";
+import { Brain, CalendarClock, FileText, Lightbulb, PenLine, Plus, Sparkles, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { format, startOfDay } from "date-fns";
@@ -41,6 +41,9 @@ export default async function NotesPage() {
   const staleNotes = notes.filter((note) => note.updatedAt < weekAgo).length;
   const longFormNotes = notes.filter((note) => (note.content || "").length > 800).length;
   const latestNote = notes[0];
+  const totalCharacters = notes.reduce((total, note) => total + (note.content || "").length, 0);
+  const averageNoteLength = notes.length === 0 ? 0 : Math.round(totalCharacters / notes.length);
+  const knowledgeHealthScore = notes.length === 0 ? 0 : Math.min(100, Math.round((updatedThisWeek / notes.length) * 100));
 
   const claims = (sessionClaims ?? {}) as Record<string, unknown>;
   const firstName =
@@ -116,7 +119,13 @@ export default async function NotesPage() {
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(35rem_18rem_at_6%_0%,oklch(0.72_0.15_48/.2),transparent_65%),radial-gradient(30rem_16rem_at_100%_0%,oklch(0.62_0.1_166/.18),transparent_62%)]" />
           <CardContent className="relative flex flex-col gap-4 p-4 sm:gap-5 sm:p-5 lg:flex-row lg:items-center lg:justify-between lg:p-6">
             <div className="space-y-2">
-              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Latest Notes</p>
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary" className="gap-1 bg-primary/15 text-primary">
+                  <Sparkles className="h-3 w-3" />
+                  Premium Notes System
+                </Badge>
+                <Badge variant="outline">{format(new Date(), "EEE, MMM d")}</Badge>
+              </div>
               <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Knowledge Vault, {firstName}</h1>
               <p className="text-sm text-muted-foreground">
                 Capture, refine, and revisit notes to improve study retention.
@@ -125,6 +134,7 @@ export default async function NotesPage() {
                 <Badge variant="secondary">{notes.length} notes</Badge>
                 <Badge variant="secondary">{updatedToday} updated today</Badge>
                 <Badge variant="secondary">{updatedThisWeek} updated this week</Badge>
+                <Badge variant="secondary">{knowledgeHealthScore}% freshness</Badge>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -138,6 +148,12 @@ export default async function NotesPage() {
                 <Link href="/ai">
                   <Sparkles className="mr-2 h-4 w-4" />
                   Summarize with AI
+                </Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/ai">
+                  <Brain className="mr-2 h-4 w-4" />
+                  Refine Structure
                 </Link>
               </Button>
             </div>
@@ -183,8 +199,9 @@ export default async function NotesPage() {
           <MotionHoverLift>
             <Card>
               <CardContent className="p-4 sm:p-5">
-                <p className="text-sm text-muted-foreground">Long-Form Notes</p>
-                <p className="text-2xl font-bold">{longFormNotes}</p>
+                <p className="text-sm text-muted-foreground">Avg Length</p>
+                <p className="text-2xl font-bold">{averageNoteLength}</p>
+                <p className="text-xs text-muted-foreground">characters per note</p>
               </CardContent>
             </Card>
           </MotionHoverLift>
@@ -236,11 +253,21 @@ export default async function NotesPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-primary" />
-                  Latest Highlight
+                  <CalendarClock className="h-4 w-4 text-primary" />
+                  Knowledge Signals
                 </CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <div className="rounded-lg border p-2.5 sm:p-3">
+                    <p className="text-xs text-muted-foreground">Freshness</p>
+                    <p className="text-sm font-semibold">{knowledgeHealthScore}%</p>
+                  </div>
+                  <div className="rounded-lg border p-2.5 sm:p-3">
+                    <p className="text-xs text-muted-foreground">Long-Form</p>
+                    <p className="text-sm font-semibold">{longFormNotes}</p>
+                  </div>
+                </div>
                 {latestNote ? (
                   <div className="space-y-3 rounded-xl border border-primary/30 bg-primary/10 p-2.5 sm:p-3">
                     <p className="text-sm font-semibold">{latestNote.title}</p>
@@ -260,38 +287,54 @@ export default async function NotesPage() {
         </MotionStaggerItem>
       </MotionStagger>
 
-      {notes.length === 0 ? (
-        <p className="py-10 text-center text-muted-foreground">No notes yet. Create one to get started.</p>
-      ) : (
-        <MotionStagger className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
-          {notes.map((note) => (
-            <MotionStaggerItem key={note.id}>
-              <Link href={`/notes/${note.id}`} className="block h-full">
-                <MotionHoverLift className="h-full">
-                  <Card className="h-40 border-border/70 bg-gradient-to-br from-card via-card to-accent/20 transition sm:h-44">
-                    <CardContent className="flex h-full flex-col justify-between p-3 sm:p-4">
-                      <div className="space-y-2.5 sm:space-y-3">
-                        <div className="flex items-center justify-between">
-                          <FileText className="h-4 w-4 text-primary" />
-                          <Badge variant="outline" className="text-[11px]">
-                            {format(note.updatedAt, "MMM d")}
-                          </Badge>
-                        </div>
-                        <p className="truncate font-semibold">{note.title}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {(note.content || "").replace(/\s+/g, " ").trim().slice(0, 85) || "No preview yet."}
-                          {note.content.length > 85 ? "..." : ""}
-                        </p>
-                      </div>
-                      <p className="text-xs text-muted-foreground">Updated {format(note.updatedAt, "PPP")}</p>
-                    </CardContent>
-                  </Card>
-                </MotionHoverLift>
-              </Link>
-            </MotionStaggerItem>
-          ))}
-        </MotionStagger>
-      )}
+      <MotionHoverLift>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="flex items-center gap-2">
+              <FileText className="h-4 w-4 text-primary" />
+              Note Library
+            </CardTitle>
+            <Badge variant="outline">{notes.length} total notes</Badge>
+          </CardHeader>
+          <CardContent>
+            {notes.length === 0 ? (
+              <p className="py-10 text-center text-muted-foreground">No notes yet. Create one to get started.</p>
+            ) : (
+              <MotionStagger className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
+                {notes.map((note) => {
+                  const notePreview = (note.content || "").replace(/\s+/g, " ").trim();
+                  return (
+                    <MotionStaggerItem key={note.id}>
+                      <Link href={`/notes/${note.id}`} className="block h-full">
+                        <MotionHoverLift className="h-full">
+                          <Card className="h-40 border-border/70 bg-gradient-to-br from-card via-card to-accent/20 transition sm:h-44">
+                            <CardContent className="flex h-full flex-col justify-between p-3 sm:p-4">
+                              <div className="space-y-2.5 sm:space-y-3">
+                                <div className="flex items-center justify-between">
+                                  <FileText className="h-4 w-4 text-primary" />
+                                  <Badge variant="outline" className="text-[11px]">
+                                    {format(note.updatedAt, "MMM d")}
+                                  </Badge>
+                                </div>
+                                <p className="truncate font-semibold">{note.title}</p>
+                                <p className="text-xs text-muted-foreground">
+                                  {notePreview.slice(0, 85) || "No preview yet."}
+                                  {notePreview.length > 85 ? "..." : ""}
+                                </p>
+                              </div>
+                              <p className="text-xs text-muted-foreground">Updated {format(note.updatedAt, "PPP")}</p>
+                            </CardContent>
+                          </Card>
+                        </MotionHoverLift>
+                      </Link>
+                    </MotionStaggerItem>
+                  );
+                })}
+              </MotionStagger>
+            )}
+          </CardContent>
+        </Card>
+      </MotionHoverLift>
     </MotionPage>
   );
 }

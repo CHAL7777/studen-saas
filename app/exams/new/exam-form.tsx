@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
-import { CalendarIcon, Loader2 } from "lucide-react";
+import { format, startOfDay } from "date-fns";
+import { CalendarIcon, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,17 +28,21 @@ export function ExamForm({
   );
   const [date, setDate] = useState<Date | undefined>(undefined);
   const [loading, setLoading] = useState(false);
+  const selectedSubjectName = useMemo(
+    () => subjects.find((subject) => subject.id === subjectId)?.name ?? null,
+    [subjectId, subjects]
+  );
 
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!date) return;
+    if (!date || !subjectId || !title.trim()) return;
     setLoading(true);
 
     try {
       const response = await fetch("/api/exams", {
         method: "POST",
         body: JSON.stringify({
-          title,
+          title: title.trim(),
           subjectId,
           date,
         }),
@@ -59,23 +63,26 @@ export function ExamForm({
     }
   };
 
+  const isSubmitDisabled = loading || !subjectId || !date || !title.trim();
+
   return (
-    <form onSubmit={onSubmit} className="space-y-6">
-      <div className="space-y-2">
+    <form onSubmit={onSubmit} className="space-y-4">
+      <div className="space-y-2 rounded-xl border border-border/70 bg-background/55 p-3 sm:p-4">
         <Label htmlFor="exam-title">Exam Title</Label>
         <Input
           id="exam-title"
           value={title}
           onChange={(event) => setTitle(event.target.value)}
-          placeholder="e.g. Midterm Exam"
+          placeholder="e.g. Organic Chemistry Midterm"
           required
+          className="bg-card/70"
         />
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-2 rounded-xl border border-border/70 bg-background/55 p-3 sm:p-4">
         <Label>Subject</Label>
         <Select value={subjectId} onValueChange={setSubjectId} required>
-          <SelectTrigger>
+          <SelectTrigger className="bg-card/70">
             <SelectValue placeholder="Select a subject" />
           </SelectTrigger>
           <SelectContent>
@@ -88,7 +95,7 @@ export function ExamForm({
         </Select>
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-2 rounded-xl border border-border/70 bg-background/55 p-3 sm:p-4">
         <Label>Exam Date</Label>
         <Popover>
           <PopoverTrigger asChild>
@@ -106,15 +113,23 @@ export function ExamForm({
               mode="single"
               selected={date}
               onSelect={setDate}
-              disabled={(day) => day < new Date()}
+              disabled={(day) => startOfDay(day) < startOfDay(new Date())}
               initialFocus
             />
           </PopoverContent>
         </Popover>
       </div>
 
-      <Button type="submit" disabled={loading || !subjectId || !date} className="w-full">
-        {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+      <div className="rounded-xl border border-border/70 bg-background/55 p-3">
+        <p className="text-xs text-muted-foreground">
+          {selectedSubjectName
+            ? `Scheduling ${title.trim() || "this exam"} for ${selectedSubjectName}${date ? ` on ${format(date, "PPP")}` : ""}.`
+            : "Select a subject and date to generate your exam schedule entry."}
+        </p>
+      </div>
+
+      <Button type="submit" disabled={isSubmitDisabled} className="w-full">
+        {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
         Create Exam
       </Button>
     </form>

@@ -11,6 +11,8 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowUpRight,
+  Brain,
+  CalendarClock,
   CheckCircle2,
   CircleAlert,
   Clock3,
@@ -71,6 +73,13 @@ export default async function AssignmentsPage() {
   ).length;
   const completionRate = assignments.length === 0 ? 0 : Math.round((completedCount / assignments.length) * 100);
   const priorityQueue = assignments.filter((item) => !item.completed).slice(0, 5);
+  const dueIn48HoursCount = assignments.filter((item) => {
+    if (item.completed) return false;
+    const dueInMilliseconds = item.dueDate.getTime() - now.getTime();
+    return dueInMilliseconds >= 0 && dueInMilliseconds <= 48 * 60 * 60 * 1000;
+  }).length;
+  const loadIntensity = overdueCount * 3 + dueTodayCount * 2 + highPriorityOpen;
+  const loadStatus = loadIntensity >= 10 ? "High Pressure" : loadIntensity >= 5 ? "Moderate" : "Balanced";
 
   const claims = (sessionClaims ?? {}) as Record<string, unknown>;
   const firstName =
@@ -146,7 +155,13 @@ export default async function AssignmentsPage() {
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(35rem_18rem_at_6%_0%,oklch(0.72_0.15_48/.2),transparent_65%),radial-gradient(28rem_16rem_at_100%_0%,oklch(0.62_0.1_166/.18),transparent_62%)]" />
           <CardContent className="relative flex flex-col gap-4 p-4 sm:gap-5 sm:p-5 lg:flex-row lg:items-center lg:justify-between lg:p-6">
             <div className="space-y-2">
-              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Latest Assignments</p>
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary" className="gap-1 bg-primary/15 text-primary">
+                  <Flame className="h-3 w-3" />
+                  Premium Task Ops
+                </Badge>
+                <Badge variant="outline">{format(now, "EEE, MMM d")}</Badge>
+              </div>
               <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Execution Board, {firstName}</h1>
               <p className="text-sm text-muted-foreground">
                 Focus on urgent items first and keep daily completion momentum.
@@ -154,6 +169,7 @@ export default async function AssignmentsPage() {
               <div className="flex flex-wrap gap-2 pt-1">
                 <Badge variant="secondary">{pendingCount} open</Badge>
                 <Badge variant="secondary">{dueTodayCount} due today</Badge>
+                <Badge variant="secondary">{highPriorityOpen} high priority</Badge>
                 <Badge variant="secondary">{completionRate}% completion</Badge>
               </div>
             </div>
@@ -162,6 +178,12 @@ export default async function AssignmentsPage() {
                 <Link href="/assignments/new">
                   <Plus className="mr-2 h-4 w-4" />
                   New Assignment
+                </Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/ai">
+                  <Brain className="mr-2 h-4 w-4" />
+                  Plan With AI
                 </Link>
               </Button>
             </div>
@@ -292,10 +314,29 @@ export default async function AssignmentsPage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Flame className="h-4 w-4 text-primary" />
-                  Priority Queue
+                  Execution Signals
                 </CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <div className="rounded-lg border p-2.5 sm:p-3">
+                    <p className="text-xs text-muted-foreground">Load</p>
+                    <p className="text-sm font-semibold">{loadStatus}</p>
+                  </div>
+                  <div className="rounded-lg border p-2.5 sm:p-3">
+                    <p className="text-xs text-muted-foreground">Due 48h</p>
+                    <p className="text-sm font-semibold">{dueIn48HoursCount}</p>
+                  </div>
+                </div>
+                <div className="rounded-lg border p-2.5 sm:p-3">
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="h-4 w-4 text-primary" />
+                    <p className="text-sm font-medium">Priority Queue</p>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Tackle this ordered queue first for highest impact.
+                  </p>
+                </div>
                 {priorityQueue.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No pending assignments. Great job.</p>
                 ) : (
@@ -318,26 +359,37 @@ export default async function AssignmentsPage() {
         </MotionStaggerItem>
       </MotionStagger>
 
-      <MotionStagger className="grid gap-3">
-        {assignments.length === 0 ? (
-          <MotionStaggerItem>
-            <p className="py-10 text-center text-muted-foreground">
-              No assignments yet. Create your first one to get started.
-            </p>
-          </MotionStaggerItem>
-        ) : (
-          assignments.map((item) => (
-            <MotionStaggerItem key={item.id}>
-              <AssignmentItem
-                id={item.id}
-                title={item.title}
-                completed={item.completed}
-                subjectName={item.subject.name}
-              />
-            </MotionStaggerItem>
-          ))
-        )}
-      </MotionStagger>
+      <MotionHoverLift>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="flex items-center gap-2">
+              <Clock3 className="h-4 w-4 text-primary" />
+              Assignment Stream
+            </CardTitle>
+            <Badge variant="outline">{pendingCount} pending tasks</Badge>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {assignments.length === 0 ? (
+              <p className="py-10 text-center text-muted-foreground">
+                No assignments yet. Create your first one to get started.
+              </p>
+            ) : (
+              <MotionStagger className="space-y-3">
+                {assignments.map((item) => (
+                  <MotionStaggerItem key={item.id}>
+                    <AssignmentItem
+                      id={item.id}
+                      title={item.title}
+                      completed={item.completed}
+                      subjectName={item.subject.name}
+                    />
+                  </MotionStaggerItem>
+                ))}
+              </MotionStagger>
+            )}
+          </CardContent>
+        </Card>
+      </MotionHoverLift>
     </MotionPage>
   );
 }

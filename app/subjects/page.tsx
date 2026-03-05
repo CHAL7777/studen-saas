@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
 import {
   ArrowUpRight,
-  BookOpen,
+  Brain,
+  CalendarClock,
   CalendarDays,
   Lightbulb,
   ListChecks,
@@ -52,6 +53,11 @@ export default async function SubjectsPage() {
   const activeThisWeek = subjects.filter((subject) => subject.updatedAt >= weekAgo).length;
   const emptySubjects = subjects.filter((subject) => subject._count.assignments === 0).length;
   const averageLoad = subjects.length === 0 ? 0 : Math.round(totalAssignments / subjects.length);
+  const linkedSubjects = subjects.filter((subject) => subject._count.assignments + subject._count.exams > 0).length;
+  const subjectCoverage = subjects.length === 0 ? 0 : Math.round((linkedSubjects / subjects.length) * 100);
+  const highLoadSubjects = subjects.filter(
+    (subject) => subject._count.assignments + subject._count.exams >= 6
+  ).length;
 
   const mostLoadedSubject = [...subjects].sort(
     (a, b) =>
@@ -133,7 +139,13 @@ export default async function SubjectsPage() {
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(36rem_18rem_at_5%_0%,oklch(0.72_0.15_48/.2),transparent_65%),radial-gradient(30rem_16rem_at_100%_0%,oklch(0.62_0.1_166/.16),transparent_62%)]" />
           <CardContent className="relative flex flex-col gap-4 p-4 sm:gap-5 sm:p-5 lg:flex-row lg:items-center lg:justify-between lg:p-6">
             <div className="space-y-2">
-              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Latest Subjects</p>
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary" className="gap-1 bg-primary/15 text-primary">
+                  <Sparkles className="h-3 w-3" />
+                  Premium Subject Ops
+                </Badge>
+                <Badge variant="outline">{format(now, "EEE, MMM d")}</Badge>
+              </div>
               <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Subject Workspace, {firstName}</h1>
               <p className="text-sm text-muted-foreground">
                 Organize every course with clear workload visibility and faster planning.
@@ -142,6 +154,7 @@ export default async function SubjectsPage() {
                 <Badge variant="secondary">{subjects.length} subjects</Badge>
                 <Badge variant="secondary">{totalAssignments} assignments linked</Badge>
                 <Badge variant="secondary">{activeThisWeek} updated this week</Badge>
+                <Badge variant="secondary">{subjectCoverage}% coverage</Badge>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -161,6 +174,12 @@ export default async function SubjectsPage() {
                 <Link href="/exams/new">
                   <CalendarDays className="mr-2 h-4 w-4" />
                   Add Exam
+                </Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/ai">
+                  <Brain className="mr-2 h-4 w-4" />
+                  Optimize With AI
                 </Link>
               </Button>
             </div>
@@ -268,11 +287,21 @@ export default async function SubjectsPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <BookOpen className="h-4 w-4 text-primary" />
-                  Subject Momentum
+                  <CalendarClock className="h-4 w-4 text-primary" />
+                  Subject Signals
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-2.5 sm:space-y-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <div className="rounded-lg border p-2.5 sm:p-3">
+                    <p className="text-xs text-muted-foreground">Coverage</p>
+                    <p className="text-sm font-semibold">{subjectCoverage}%</p>
+                  </div>
+                  <div className="rounded-lg border p-2.5 sm:p-3">
+                    <p className="text-xs text-muted-foreground">High Load</p>
+                    <p className="text-sm font-semibold">{highLoadSubjects}</p>
+                  </div>
+                </div>
                 {mostLoadedSubject ? (
                   <div className="rounded-xl border border-primary/30 bg-primary/10 p-2.5 sm:p-3">
                     <p className="text-xs text-muted-foreground">Most loaded</p>
@@ -297,47 +326,60 @@ export default async function SubjectsPage() {
         </MotionStaggerItem>
       </MotionStagger>
 
-      {subjects.length === 0 ? (
-        <p className="py-10 text-center text-muted-foreground">
-          No subjects yet. Add one to start organizing assignments and exams.
-        </p>
-      ) : (
-        <MotionStagger className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 lg:gap-6 xl:grid-cols-3">
-          {subjects.map((subject) => (
-            <MotionStaggerItem key={subject.id}>
-              <Link href={`/subjects/${subject.id}`} className="block h-full">
-                <MotionHoverLift className="h-full">
-                  <Card
-                    className="h-full cursor-pointer border-l-4 bg-gradient-to-br from-card via-card to-accent/15 transition"
-                    style={{ borderLeftColor: subject.color }}
-                  >
-                    <CardHeader className="space-y-2">
-                      <CardTitle className="text-lg">{subject.name}</CardTitle>
-                      <Badge variant="outline" className="w-fit text-[11px]">
-                        Updated {format(subject.updatedAt, "MMM d")}
-                      </Badge>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      <div className="flex items-center justify-between text-sm">
-                        <p className="text-muted-foreground">Assignments</p>
-                        <Badge variant="secondary">{subject._count.assignments}</Badge>
-                      </div>
-                      <div className="flex items-center justify-between text-sm">
-                        <p className="text-muted-foreground">Exams</p>
-                        <Badge variant="secondary">{subject._count.exams}</Badge>
-                      </div>
-                      <div className="flex items-center justify-between text-sm">
-                        <p className="text-muted-foreground">Load score</p>
-                        <Badge variant="outline">{subject._count.assignments + subject._count.exams}</Badge>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </MotionHoverLift>
-              </Link>
-            </MotionStaggerItem>
-          ))}
-        </MotionStagger>
-      )}
+      <MotionHoverLift>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="flex items-center gap-2">
+              <Shapes className="h-4 w-4 text-primary" />
+              Subject Library
+            </CardTitle>
+            <Badge variant="outline">{subjects.length} subjects</Badge>
+          </CardHeader>
+          <CardContent>
+            {subjects.length === 0 ? (
+              <p className="py-10 text-center text-muted-foreground">
+                No subjects yet. Add one to start organizing assignments and exams.
+              </p>
+            ) : (
+              <MotionStagger className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 lg:gap-6 xl:grid-cols-3">
+                {subjects.map((subject) => (
+                  <MotionStaggerItem key={subject.id}>
+                    <Link href={`/subjects/${subject.id}`} className="block h-full">
+                      <MotionHoverLift className="h-full">
+                        <Card
+                          className="h-full cursor-pointer border-l-4 bg-gradient-to-br from-card via-card to-accent/15 transition"
+                          style={{ borderLeftColor: subject.color }}
+                        >
+                          <CardHeader className="space-y-2">
+                            <CardTitle className="text-lg">{subject.name}</CardTitle>
+                            <Badge variant="outline" className="w-fit text-[11px]">
+                              Updated {format(subject.updatedAt, "MMM d")}
+                            </Badge>
+                          </CardHeader>
+                          <CardContent className="space-y-3">
+                            <div className="flex items-center justify-between text-sm">
+                              <p className="text-muted-foreground">Assignments</p>
+                              <Badge variant="secondary">{subject._count.assignments}</Badge>
+                            </div>
+                            <div className="flex items-center justify-between text-sm">
+                              <p className="text-muted-foreground">Exams</p>
+                              <Badge variant="secondary">{subject._count.exams}</Badge>
+                            </div>
+                            <div className="flex items-center justify-between text-sm">
+                              <p className="text-muted-foreground">Load score</p>
+                              <Badge variant="outline">{subject._count.assignments + subject._count.exams}</Badge>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      </MotionHoverLift>
+                    </Link>
+                  </MotionStaggerItem>
+                ))}
+              </MotionStagger>
+            )}
+          </CardContent>
+        </Card>
+      </MotionHoverLift>
     </MotionPage>
   );
 }

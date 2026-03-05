@@ -11,6 +11,7 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowUpRight,
+  Brain,
   BookOpenCheck,
   CalendarCheck2,
   CalendarClock,
@@ -18,6 +19,7 @@ import {
   Lightbulb,
   Plus,
   Sparkles,
+  TimerReset,
   TriangleAlert,
   TrendingUp,
 } from "lucide-react";
@@ -101,6 +103,18 @@ export default async function ExamsPage() {
   const schedulePressure = examsThisWeek.length * 3 + deadlinesThisWeek.length * 2 + overdueDeadlines * 3;
   const pressureLabel =
     schedulePressure >= 14 ? "High pressure" : schedulePressure >= 8 ? "Moderate pressure" : "Balanced";
+  const deadlinesIn72Hours = assignments.filter((assignment) => {
+    const diff = assignment.dueDate.getTime() - now.getTime();
+    return diff >= 0 && diff <= 72 * 60 * 60 * 1000;
+  }).length;
+  const readinessScore =
+    upcomingExams.length === 0
+      ? Math.min(100, Math.round(50 + studyMinutesThisWeek / 6))
+      : Math.min(
+          100,
+          Math.round((studyMinutesThisWeek / Math.max(1, upcomingExams.length * 150)) * 100) -
+            overdueDeadlines * 6
+        );
 
   const claims = (sessionClaims ?? {}) as Record<string, unknown>;
   const firstName =
@@ -176,7 +190,13 @@ export default async function ExamsPage() {
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(36rem_18rem_at_5%_0%,oklch(0.72_0.15_48/.2),transparent_65%),radial-gradient(32rem_16rem_at_100%_0%,oklch(0.62_0.1_166/.18),transparent_62%)]" />
           <CardContent className="relative flex flex-col gap-4 p-4 sm:gap-5 sm:p-5 lg:flex-row lg:items-center lg:justify-between lg:p-6">
             <div className="space-y-2">
-              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Latest Exams</p>
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary" className="gap-1 bg-primary/15 text-primary">
+                  <Sparkles className="h-3 w-3" />
+                  Premium Exam Ops
+                </Badge>
+                <Badge variant="outline">{format(now, "EEE, MMM d")}</Badge>
+              </div>
               <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Exam Control Center, {firstName}</h1>
               <p className="text-sm text-muted-foreground">
                 Balance exam milestones and assignment deadlines from one timeline.
@@ -185,6 +205,7 @@ export default async function ExamsPage() {
                 <Badge variant="secondary">{upcomingExams.length} upcoming exams</Badge>
                 <Badge variant="secondary">{deadlinesThisWeek.length} deadlines this week</Badge>
                 <Badge variant="secondary">{studyMinutesThisWeek} min study time</Badge>
+                <Badge variant="secondary">Readiness {Math.max(0, readinessScore)}%</Badge>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -198,6 +219,18 @@ export default async function ExamsPage() {
                 <Link href="/assignments/new">
                   <BookOpenCheck className="mr-2 h-4 w-4" />
                   New Assignment
+                </Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/pomodoro">
+                  <TimerReset className="mr-2 h-4 w-4" />
+                  Start Focus
+                </Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/ai">
+                  <Brain className="mr-2 h-4 w-4" />
+                  Strategy With AI
                 </Link>
               </Button>
             </div>
@@ -333,6 +366,16 @@ export default async function ExamsPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 sm:space-y-4">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <div className="rounded-lg border p-2.5 sm:p-3">
+                    <p className="text-xs text-muted-foreground">Readiness</p>
+                    <p className="text-sm font-semibold">{Math.max(0, readinessScore)}%</p>
+                  </div>
+                  <div className="rounded-lg border p-2.5 sm:p-3">
+                    <p className="text-xs text-muted-foreground">Due in 72h</p>
+                    <p className="text-sm font-semibold">{deadlinesIn72Hours}</p>
+                  </div>
+                </div>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>Pressure</span>

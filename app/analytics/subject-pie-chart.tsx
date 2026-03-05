@@ -27,10 +27,17 @@ export function SubjectPieChart({ data }: SubjectPieChartProps) {
             <Cell key={`cell-${index}`} fill={entry.color} />
           ))}
         </Pie>
-        <Tooltip 
-          contentStyle={{ borderRadius: "8px", border: "none", boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)" }}
+        <Tooltip
+          formatter={(value) => [`${value ?? 0}`, "Value"]}
+          contentStyle={{
+            borderRadius: "10px",
+            border: "1px solid oklch(0.85 0.01 72 / 0.55)",
+            boxShadow: "0 10px 30px -20px rgba(0,0,0,0.35)",
+            backgroundColor: "oklch(0.98 0.006 85 / 0.95)",
+            backdropFilter: "blur(8px)",
+          }}
         />
-        <Legend verticalAlign="bottom" height={36}/>
+        <Legend verticalAlign="bottom" height={36} />
       </PieChart>
     </ResponsiveContainer>
   );

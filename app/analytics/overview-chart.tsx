@@ -1,6 +1,6 @@
 "use client";
 
-import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, Tooltip } from "recharts";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 interface OverviewDataPoint {
   name: string;
@@ -15,17 +15,35 @@ export function OverviewChart({ data }: OverviewChartProps) {
   return (
     <ResponsiveContainer width="100%" height={250}>
       <BarChart data={data}>
-        <XAxis dataKey="name" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
-        <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(value) => `${value}`} />
-        <Tooltip
-          cursor={{ fill: "#f5f5f5" }}
-          contentStyle={{
-            borderRadius: "8px",
-            border: "none",
-            boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)",
-          }}
+        <CartesianGrid strokeDasharray="3 3" className="stroke-border/60" vertical={false} />
+        <XAxis
+          dataKey="name"
+          stroke="currentColor"
+          className="text-muted-foreground"
+          fontSize={12}
+          tickLine={false}
+          axisLine={false}
         />
-        <Bar dataKey="total" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+        <YAxis
+          stroke="currentColor"
+          className="text-muted-foreground"
+          fontSize={12}
+          tickLine={false}
+          axisLine={false}
+          tickFormatter={(value) => `${value}`}
+        />
+        <Tooltip
+          cursor={{ fill: "oklch(0.85 0.04 42 / 0.2)" }}
+          contentStyle={{
+            borderRadius: "10px",
+            border: "1px solid oklch(0.85 0.01 72 / 0.55)",
+            boxShadow: "0 10px 30px -20px rgba(0,0,0,0.35)",
+            backgroundColor: "oklch(0.98 0.006 85 / 0.95)",
+            backdropFilter: "blur(8px)",
+          }}
+          formatter={(value) => [`${value ?? 0} min`, "Study"]}
+        />
+        <Bar dataKey="total" fill="var(--primary)" radius={[6, 6, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );
