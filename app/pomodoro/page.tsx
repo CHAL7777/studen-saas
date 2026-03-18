@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackButton } from "@/components/navigation/back-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,9 +37,40 @@ type PomodoroSettings = {
   autoStartNext: boolean;
 };
 
+type SubjectOption = {
+  id: string;
+  name: string;
+};
+
+type PomodoroTimerState = {
+  mode: Mode;
+  secondsLeft: number;
+  sessionDurationSeconds: number;
+  isRunning: boolean;
+  endTimeMs: number | null;
+  focusSessionsCompleted: number;
+  focusMinutesToday: number;
+  taskLabel: string;
+  statusText: string;
+};
+
+type PendingFocusLog = {
+  duration: number;
+  subjectId: string;
+  queuedAt: number;
+};
+
+type ResolvedPomodoroTimerState = PomodoroTimerState & {
+  completedFocusDurations: number[];
+};
+
 const SETTINGS_STORAGE_KEY = "pomodoro-settings-v2";
 const STATS_STORAGE_KEY = "pomodoro-stats-v2";
 const SELECTED_SUBJECT_STORAGE_KEY = "pomodoro-selected-subject-v1";
+const TIMER_STORAGE_KEY = "pomodoro-timer-v3";
+const PENDING_FOCUS_LOGS_STORAGE_KEY = "pomodoro-pending-focus-logs-v1";
+const MAX_TIMER_SECONDS = 24 * 60 * 60;
+const MAX_TIMER_ADVANCE_STEPS = 32;
 
 const DEFAULT_SETTINGS: PomodoroSettings = {
   focusMinutes: 25,
@@ -71,63 +102,297 @@ const formatClock = (seconds: number) => {
 
 const todayKey = () => new Date().toISOString().slice(0, 10);
 
-type SubjectOption = {
-  id: string;
-  name: string;
+const isMode = (value: unknown): value is Mode =>
+  value === "focus" || value === "shortBreak" || value === "longBreak";
+
+const createDefaultTimerState = (settings: PomodoroSettings): PomodoroTimerState => {
+  const focusSeconds = toSeconds("focus", settings);
+
+  return {
+    mode: "focus",
+    secondsLeft: focusSeconds,
+    sessionDurationSeconds: focusSeconds,
+    isRunning: false,
+    endTimeMs: null,
+    focusSessionsCompleted: 0,
+    focusMinutesToday: 0,
+    taskLabel: "",
+    statusText: "Ready for your next deep-work block.",
+  };
+};
+
+const resolveTimerStateFromClock = (
+  state: PomodoroTimerState,
+  settings: PomodoroSettings,
+  nowMs: number
+): ResolvedPomodoroTimerState => {
+  let nextState: PomodoroTimerState = {
+    ...state,
+    sessionDurationSeconds: clamp(
+      Math.round(state.sessionDurationSeconds || toSeconds(state.mode, settings)),
+      1,
+      MAX_TIMER_SECONDS
+    ),
+    secondsLeft: clamp(Math.round(state.secondsLeft), 0, MAX_TIMER_SECONDS),
+    isRunning: state.isRunning && state.endTimeMs !== null,
+    endTimeMs: state.isRunning && state.endTimeMs !== null ? state.endTimeMs : null,
+  };
+  const completedFocusDurations: number[] = [];
+
+  if (!nextState.isRunning || nextState.endTimeMs === null) {
+    return {
+      ...nextState,
+      secondsLeft: clamp(nextState.secondsLeft, 0, nextState.sessionDurationSeconds),
+      completedFocusDurations,
+    };
+  }
+
+  let safetyCounter = 0;
+
+  while (nextState.isRunning && nextState.endTimeMs !== null && nowMs >= nextState.endTimeMs) {
+    safetyCounter += 1;
+
+    if (safetyCounter > MAX_TIMER_ADVANCE_STEPS) {
+      nextState = {
+        ...nextState,
+        isRunning: false,
+        endTimeMs: null,
+        secondsLeft: nextState.sessionDurationSeconds,
+        statusText: "Timer was paused after a long background gap. Resume when ready.",
+      };
+      break;
+    }
+
+    if (nextState.mode === "focus") {
+      const completedDurationMinutes = Math.max(1, Math.round(nextState.sessionDurationSeconds / 60));
+      const nextCompletedCount = nextState.focusSessionsCompleted + 1;
+      const shouldLongBreak =
+        settings.longBreakInterval > 0 &&
+        nextCompletedCount > 0 &&
+        nextCompletedCount % settings.longBreakInterval === 0;
+      const nextMode: Mode = shouldLongBreak ? "longBreak" : "shortBreak";
+      const nextDurationSeconds = toSeconds(nextMode, settings);
+
+      completedFocusDurations.push(completedDurationMinutes);
+      nextState = {
+        ...nextState,
+        mode: nextMode,
+        sessionDurationSeconds: nextDurationSeconds,
+        secondsLeft: nextDurationSeconds,
+        focusSessionsCompleted: nextCompletedCount,
+        focusMinutesToday: nextState.focusMinutesToday + completedDurationMinutes,
+        statusText: shouldLongBreak
+          ? "Strong streak. Take a long break."
+          : "Focus block complete. Take a short reset.",
+      };
+    } else {
+      const nextDurationSeconds = toSeconds("focus", settings);
+      nextState = {
+        ...nextState,
+        mode: "focus",
+        sessionDurationSeconds: nextDurationSeconds,
+        secondsLeft: nextDurationSeconds,
+        statusText: "Break complete. Back to deep focus.",
+      };
+    }
+
+    if (!settings.autoStartNext) {
+      nextState = {
+        ...nextState,
+        isRunning: false,
+        endTimeMs: null,
+      };
+      break;
+    }
+
+    nextState = {
+      ...nextState,
+      isRunning: true,
+      endTimeMs: (nextState.endTimeMs ?? nowMs) + nextState.sessionDurationSeconds * 1000,
+    };
+  }
+
+  if (nextState.isRunning && nextState.endTimeMs !== null) {
+    nextState = {
+      ...nextState,
+      secondsLeft: Math.max(0, Math.ceil((nextState.endTimeMs - nowMs) / 1000)),
+    };
+  }
+
+  return {
+    ...nextState,
+    completedFocusDurations,
+  };
+};
+
+const readPendingFocusLogs = (): PendingFocusLog[] => {
+  if (typeof window === "undefined") return [];
+
+  try {
+    const raw = localStorage.getItem(PENDING_FOCUS_LOGS_STORAGE_KEY);
+    if (!raw) return [];
+
+    const parsed = JSON.parse(raw) as PendingFocusLog[];
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed.filter(
+      (entry) =>
+        entry &&
+        typeof entry.duration === "number" &&
+        Number.isFinite(entry.duration) &&
+        entry.duration > 0 &&
+        typeof entry.subjectId === "string" &&
+        entry.subjectId.trim().length > 0 &&
+        typeof entry.queuedAt === "number" &&
+        Number.isFinite(entry.queuedAt)
+    );
+  } catch {
+    return [];
+  }
+};
+
+const writePendingFocusLogs = (entries: PendingFocusLog[]) => {
+  if (typeof window === "undefined") return;
+
+  if (entries.length === 0) {
+    localStorage.removeItem(PENDING_FOCUS_LOGS_STORAGE_KEY);
+    return;
+  }
+
+  localStorage.setItem(PENDING_FOCUS_LOGS_STORAGE_KEY, JSON.stringify(entries));
 };
 
 export default function PomodoroPage() {
   const { toast } = useToast();
+  const defaultTimerState = createDefaultTimerState(DEFAULT_SETTINGS);
   const [settings, setSettings] = useState<PomodoroSettings>(DEFAULT_SETTINGS);
-  const [mode, setMode] = useState<Mode>("focus");
-  const [secondsLeft, setSecondsLeft] = useState(() => toSeconds("focus", DEFAULT_SETTINGS));
-  const [isRunning, setIsRunning] = useState(false);
-  const [focusSessionsCompleted, setFocusSessionsCompleted] = useState(0);
-  const [focusMinutesToday, setFocusMinutesToday] = useState(0);
-  const [taskLabel, setTaskLabel] = useState("");
-  const [statusText, setStatusText] = useState("Ready for your next deep-work block.");
+  const [mode, setMode] = useState<Mode>(defaultTimerState.mode);
+  const [secondsLeft, setSecondsLeft] = useState(defaultTimerState.secondsLeft);
+  const [sessionDurationSeconds, setSessionDurationSeconds] = useState(
+    defaultTimerState.sessionDurationSeconds
+  );
+  const [isRunning, setIsRunning] = useState(defaultTimerState.isRunning);
+  const [endTimeMs, setEndTimeMs] = useState<number | null>(defaultTimerState.endTimeMs);
+  const [focusSessionsCompleted, setFocusSessionsCompleted] = useState(
+    defaultTimerState.focusSessionsCompleted
+  );
+  const [focusMinutesToday, setFocusMinutesToday] = useState(defaultTimerState.focusMinutesToday);
+  const [taskLabel, setTaskLabel] = useState(defaultTimerState.taskLabel);
+  const [statusText, setStatusText] = useState(defaultTimerState.statusText);
   const [subjects, setSubjects] = useState<SubjectOption[]>([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState("");
   const [subjectsLoading, setSubjectsLoading] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const latestTimerStateRef = useRef<PomodoroTimerState>(defaultTimerState);
+  const isFlushingLogsRef = useRef(false);
+
+  useEffect(() => {
+    latestTimerStateRef.current = {
+      mode,
+      secondsLeft,
+      sessionDurationSeconds,
+      isRunning,
+      endTimeMs,
+      focusSessionsCompleted,
+      focusMinutesToday,
+      taskLabel,
+      statusText,
+    };
+  }, [
+    endTimeMs,
+    focusMinutesToday,
+    focusSessionsCompleted,
+    isRunning,
+    mode,
+    secondsLeft,
+    sessionDurationSeconds,
+    statusText,
+    taskLabel,
+  ]);
 
   const selectedSubjectName = useMemo(
     () => subjects.find((subject) => subject.id === selectedSubjectId)?.name ?? null,
     [selectedSubjectId, subjects]
   );
 
-  const logFocusSession = useCallback(
-    async (duration: number) => {
-      if (!selectedSubjectId) return;
+  const sendStudyLog = useCallback(
+    async (duration: number, subjectId: string, options?: { silent?: boolean }) => {
+      if (!subjectId) return false;
 
       try {
         const res = await fetch("/api/study-logs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ duration, subjectId: selectedSubjectId }),
+          body: JSON.stringify({ duration, subjectId }),
         });
 
         if (!res.ok) {
           const message = await res.text();
           throw new Error(message || "Failed to log session");
         }
+
+        return true;
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Could not log session.";
-        toast({
-          title: "Study log failed",
-          description: message,
-          variant: "destructive",
-        });
+        if (!options?.silent) {
+          const message = error instanceof Error ? error.message : "Could not log session.";
+          toast({
+            title: "Study log failed",
+            description: message,
+            variant: "destructive",
+          });
+        }
+
+        return false;
       }
     },
-    [selectedSubjectId, toast]
+    [toast]
   );
 
+  const enqueuePendingFocusLogs = useCallback((durations: number[], subjectId: string) => {
+    if (!subjectId || durations.length === 0) return;
+
+    const queue = readPendingFocusLogs();
+    queue.push(
+      ...durations.map((duration) => ({
+        duration,
+        subjectId,
+        queuedAt: Date.now(),
+      }))
+    );
+    writePendingFocusLogs(queue);
+  }, []);
+
+  const flushPendingFocusLogs = useCallback(async () => {
+    if (!hydrated || isFlushingLogsRef.current) return;
+
+    const queue = readPendingFocusLogs();
+    if (queue.length === 0) return;
+
+    isFlushingLogsRef.current = true;
+
+    try {
+      const remaining: PendingFocusLog[] = [];
+
+      for (const entry of queue) {
+        const logged = await sendStudyLog(entry.duration, entry.subjectId, { silent: true });
+        if (!logged) remaining.push(entry);
+      }
+
+      writePendingFocusLogs(remaining);
+    } finally {
+      isFlushingLogsRef.current = false;
+    }
+  }, [hydrated, sendStudyLog]);
+
   const switchMode = useCallback(
-    (nextMode: Mode, autoStart = false) => {
+    (nextMode: Mode, autoStart = false, startAtMs = Date.now()) => {
+      const nextDurationSeconds = toSeconds(nextMode, settings);
+
       setMode(nextMode);
-      setSecondsLeft(toSeconds(nextMode, settings));
+      setSessionDurationSeconds(nextDurationSeconds);
+      setSecondsLeft(nextDurationSeconds);
       setIsRunning(autoStart);
+      setEndTimeMs(autoStart ? startAtMs + nextDurationSeconds * 1000 : null);
     },
     [settings]
   );
@@ -135,13 +400,16 @@ export default function PomodoroPage() {
   const completeCurrentSession = useCallback(
     (countAsCompleted: boolean) => {
       if (mode === "focus") {
-        const nextCompletedCount = countAsCompleted ? focusSessionsCompleted + 1 : focusSessionsCompleted;
+        const completedDurationMinutes = Math.max(1, Math.round(sessionDurationSeconds / 60));
+        const nextCompletedCount = countAsCompleted
+          ? focusSessionsCompleted + 1
+          : focusSessionsCompleted;
 
         if (countAsCompleted) {
-          const completedDuration = settings.focusMinutes;
           setFocusSessionsCompleted(nextCompletedCount);
-          setFocusMinutesToday((prev) => prev + completedDuration);
-          void logFocusSession(completedDuration);
+          setFocusMinutesToday((prev) => prev + completedDurationMinutes);
+          enqueuePendingFocusLogs([completedDurationMinutes], selectedSubjectId);
+          void flushPendingFocusLogs();
         }
 
         const shouldLongBreak =
@@ -162,41 +430,190 @@ export default function PomodoroPage() {
       switchMode("focus", settings.autoStartNext);
       setStatusText("Break complete. Back to deep focus.");
     },
-    [focusSessionsCompleted, logFocusSession, mode, settings, switchMode]
+    [
+      enqueuePendingFocusLogs,
+      flushPendingFocusLogs,
+      focusSessionsCompleted,
+      mode,
+      selectedSubjectId,
+      sessionDurationSeconds,
+      settings,
+      switchMode,
+    ]
   );
+
+  const synchronizeTimerFromClock = useCallback(() => {
+    if (!hydrated) return;
+
+    const currentState = latestTimerStateRef.current;
+    const resolvedState = resolveTimerStateFromClock(currentState, settings, Date.now());
+    const hasStateChanged =
+      resolvedState.mode !== currentState.mode ||
+      resolvedState.secondsLeft !== currentState.secondsLeft ||
+      resolvedState.sessionDurationSeconds !== currentState.sessionDurationSeconds ||
+      resolvedState.isRunning !== currentState.isRunning ||
+      resolvedState.endTimeMs !== currentState.endTimeMs ||
+      resolvedState.focusSessionsCompleted !== currentState.focusSessionsCompleted ||
+      resolvedState.focusMinutesToday !== currentState.focusMinutesToday ||
+      resolvedState.statusText !== currentState.statusText;
+
+    if (!hasStateChanged && resolvedState.completedFocusDurations.length === 0) {
+      return;
+    }
+
+    latestTimerStateRef.current = {
+      mode: resolvedState.mode,
+      secondsLeft: resolvedState.secondsLeft,
+      sessionDurationSeconds: resolvedState.sessionDurationSeconds,
+      isRunning: resolvedState.isRunning,
+      endTimeMs: resolvedState.endTimeMs,
+      focusSessionsCompleted: resolvedState.focusSessionsCompleted,
+      focusMinutesToday: resolvedState.focusMinutesToday,
+      taskLabel: resolvedState.taskLabel,
+      statusText: resolvedState.statusText,
+    };
+
+    if (resolvedState.completedFocusDurations.length > 0) {
+      const storedSubjectId =
+        selectedSubjectId ||
+        (typeof window !== "undefined"
+          ? localStorage.getItem(SELECTED_SUBJECT_STORAGE_KEY) ?? ""
+          : "");
+
+      enqueuePendingFocusLogs(resolvedState.completedFocusDurations, storedSubjectId);
+      void flushPendingFocusLogs();
+    }
+
+    setMode(resolvedState.mode);
+    setSecondsLeft(resolvedState.secondsLeft);
+    setSessionDurationSeconds(resolvedState.sessionDurationSeconds);
+    setIsRunning(resolvedState.isRunning);
+    setEndTimeMs(resolvedState.endTimeMs);
+    setFocusSessionsCompleted(resolvedState.focusSessionsCompleted);
+    setFocusMinutesToday(resolvedState.focusMinutesToday);
+    setStatusText(resolvedState.statusText);
+  }, [
+    enqueuePendingFocusLogs,
+    flushPendingFocusLogs,
+    hydrated,
+    selectedSubjectId,
+    settings,
+  ]);
 
   useEffect(() => {
     try {
+      let nextSettings = DEFAULT_SETTINGS;
+
       const storedSettingsRaw = localStorage.getItem(SETTINGS_STORAGE_KEY);
       if (storedSettingsRaw) {
         const storedSettings = JSON.parse(storedSettingsRaw) as Partial<PomodoroSettings>;
-        setSettings((prev) => ({
-          focusMinutes: clamp(storedSettings.focusMinutes ?? prev.focusMinutes, 5, 90),
-          shortBreakMinutes: clamp(storedSettings.shortBreakMinutes ?? prev.shortBreakMinutes, 1, 30),
-          longBreakMinutes: clamp(storedSettings.longBreakMinutes ?? prev.longBreakMinutes, 5, 60),
-          longBreakInterval: clamp(storedSettings.longBreakInterval ?? prev.longBreakInterval, 2, 8),
+        nextSettings = {
+          focusMinutes: clamp(storedSettings.focusMinutes ?? DEFAULT_SETTINGS.focusMinutes, 5, 90),
+          shortBreakMinutes: clamp(
+            storedSettings.shortBreakMinutes ?? DEFAULT_SETTINGS.shortBreakMinutes,
+            1,
+            30
+          ),
+          longBreakMinutes: clamp(
+            storedSettings.longBreakMinutes ?? DEFAULT_SETTINGS.longBreakMinutes,
+            5,
+            60
+          ),
+          longBreakInterval: clamp(
+            storedSettings.longBreakInterval ?? DEFAULT_SETTINGS.longBreakInterval,
+            2,
+            8
+          ),
           autoStartNext: Boolean(storedSettings.autoStartNext),
-        }));
+        };
       }
 
+      let restoredFocusMinutesToday = 0;
+      let restoredFocusSessionsCompleted = 0;
       const storedStatsRaw = localStorage.getItem(STATS_STORAGE_KEY);
+
       if (storedStatsRaw) {
         const storedStats = JSON.parse(storedStatsRaw) as {
           date: string;
           focusMinutes: number;
           focusSessions: number;
         };
+
         if (storedStats.date === todayKey()) {
-          setFocusMinutesToday(clamp(storedStats.focusMinutes ?? 0, 0, 2000));
-          setFocusSessionsCompleted(clamp(storedStats.focusSessions ?? 0, 0, 100));
+          restoredFocusMinutesToday = clamp(storedStats.focusMinutes ?? 0, 0, 2000);
+          restoredFocusSessionsCompleted = clamp(storedStats.focusSessions ?? 0, 0, 100);
         }
       }
+
+      let resolvedTimerState: ResolvedPomodoroTimerState = {
+        ...createDefaultTimerState(nextSettings),
+        focusMinutesToday: restoredFocusMinutesToday,
+        focusSessionsCompleted: restoredFocusSessionsCompleted,
+        completedFocusDurations: [],
+      };
+
+      const storedTimerRaw = localStorage.getItem(TIMER_STORAGE_KEY);
+      if (storedTimerRaw) {
+        const storedTimer = JSON.parse(storedTimerRaw) as Partial<PomodoroTimerState>;
+        const storedMode = isMode(storedTimer.mode) ? storedTimer.mode : "focus";
+        const fallbackDuration = toSeconds(storedMode, nextSettings);
+        const sessionDurationSeconds = clamp(
+          typeof storedTimer.sessionDurationSeconds === "number"
+            ? Math.round(storedTimer.sessionDurationSeconds)
+            : fallbackDuration,
+          1,
+          MAX_TIMER_SECONDS
+        );
+        const sanitizedTimerState: PomodoroTimerState = {
+          mode: storedMode,
+          secondsLeft: clamp(
+            typeof storedTimer.secondsLeft === "number"
+              ? Math.round(storedTimer.secondsLeft)
+              : sessionDurationSeconds,
+            0,
+            sessionDurationSeconds
+          ),
+          sessionDurationSeconds,
+          isRunning: Boolean(storedTimer.isRunning),
+          endTimeMs:
+            typeof storedTimer.endTimeMs === "number" && Number.isFinite(storedTimer.endTimeMs)
+              ? storedTimer.endTimeMs
+              : null,
+          focusSessionsCompleted: restoredFocusSessionsCompleted,
+          focusMinutesToday: restoredFocusMinutesToday,
+          taskLabel: typeof storedTimer.taskLabel === "string" ? storedTimer.taskLabel : "",
+          statusText:
+            typeof storedTimer.statusText === "string" && storedTimer.statusText.trim().length > 0
+              ? storedTimer.statusText
+              : "Ready for your next deep-work block.",
+        };
+
+        resolvedTimerState = resolveTimerStateFromClock(
+          sanitizedTimerState,
+          nextSettings,
+          Date.now()
+        );
+
+        const storedSubjectId = localStorage.getItem(SELECTED_SUBJECT_STORAGE_KEY) ?? "";
+        enqueuePendingFocusLogs(resolvedTimerState.completedFocusDurations, storedSubjectId);
+      }
+
+      setSettings(nextSettings);
+      setMode(resolvedTimerState.mode);
+      setSecondsLeft(resolvedTimerState.secondsLeft);
+      setSessionDurationSeconds(resolvedTimerState.sessionDurationSeconds);
+      setIsRunning(resolvedTimerState.isRunning);
+      setEndTimeMs(resolvedTimerState.endTimeMs);
+      setFocusSessionsCompleted(resolvedTimerState.focusSessionsCompleted);
+      setFocusMinutesToday(resolvedTimerState.focusMinutesToday);
+      setTaskLabel(resolvedTimerState.taskLabel);
+      setStatusText(resolvedTimerState.statusText);
     } catch {
       // Ignore invalid local storage payloads.
     } finally {
       setHydrated(true);
     }
-  }, []);
+  }, [enqueuePendingFocusLogs]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -267,33 +684,97 @@ export default function PomodoroPage() {
   }, [focusMinutesToday, focusSessionsCompleted, hydrated]);
 
   useEffect(() => {
-    if (isRunning) return;
-    setSecondsLeft(toSeconds(mode, settings));
-  }, [isRunning, mode, settings]);
+    if (!hydrated) return;
+
+    localStorage.setItem(
+      TIMER_STORAGE_KEY,
+      JSON.stringify({
+        mode,
+        secondsLeft,
+        sessionDurationSeconds,
+        isRunning,
+        endTimeMs,
+        focusSessionsCompleted,
+        focusMinutesToday,
+        taskLabel,
+        statusText,
+      } satisfies PomodoroTimerState)
+    );
+  }, [
+    endTimeMs,
+    focusMinutesToday,
+    focusSessionsCompleted,
+    hydrated,
+    isRunning,
+    mode,
+    secondsLeft,
+    sessionDurationSeconds,
+    statusText,
+    taskLabel,
+  ]);
 
   useEffect(() => {
+    if (!hydrated) return;
+
+    void flushPendingFocusLogs();
+
+    const retryFlush = () => {
+      void flushPendingFocusLogs();
+    };
+
+    window.addEventListener("online", retryFlush);
+    window.addEventListener("focus", retryFlush);
+
+    return () => {
+      window.removeEventListener("online", retryFlush);
+      window.removeEventListener("focus", retryFlush);
+    };
+  }, [flushPendingFocusLogs, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+
+    synchronizeTimerFromClock();
+
     if (!isRunning) return;
-    const interval = setInterval(() => {
-      setSecondsLeft((prev) => Math.max(prev - 1, 0));
+
+    const intervalId = window.setInterval(() => {
+      synchronizeTimerFromClock();
     }, 1000);
-    return () => clearInterval(interval);
-  }, [isRunning]);
 
-  useEffect(() => {
-    if (!isRunning || secondsLeft !== 0) return;
-    setIsRunning(false);
-    completeCurrentSession(true);
-  }, [completeCurrentSession, isRunning, secondsLeft]);
+    const syncNow = () => {
+      synchronizeTimerFromClock();
+    };
 
-  const totalSeconds = toSeconds(mode, settings);
-  const progress = totalSeconds === 0 ? 0 : ((totalSeconds - secondsLeft) / totalSeconds) * 100;
+    window.addEventListener("focus", syncNow);
+    window.addEventListener("pageshow", syncNow);
+    window.addEventListener("storage", syncNow);
+    document.addEventListener("visibilitychange", syncNow);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", syncNow);
+      window.removeEventListener("pageshow", syncNow);
+      window.removeEventListener("storage", syncNow);
+      document.removeEventListener("visibilitychange", syncNow);
+    };
+  }, [hydrated, isRunning, synchronizeTimerFromClock]);
+
+  const totalSeconds = sessionDurationSeconds;
+  const progress =
+    totalSeconds === 0 ? 0 : ((totalSeconds - secondsLeft) / totalSeconds) * 100;
   const ringRadius = 112;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference - (progress / 100) * ringCircumference;
 
-  const sessionsIntoCycle = focusSessionsCompleted % settings.longBreakInterval;
+  const sessionsIntoCycle =
+    settings.longBreakInterval > 0 ? focusSessionsCompleted % settings.longBreakInterval : 0;
   const sessionsUntilLongBreak =
-    sessionsIntoCycle === 0 ? settings.longBreakInterval : settings.longBreakInterval - sessionsIntoCycle;
+    settings.longBreakInterval <= 0
+      ? 0
+      : sessionsIntoCycle === 0
+        ? settings.longBreakInterval
+        : settings.longBreakInterval - sessionsIntoCycle;
 
   const modeIcon = useMemo(() => {
     if (mode === "focus") return <Brain className="h-4 w-4 text-primary" />;
@@ -309,19 +790,53 @@ export default function PomodoroPage() {
   ) => {
     const parsed = Number.parseInt(value, 10);
     if (Number.isNaN(parsed)) return;
-    setSettings((prev) => ({ ...prev, [key]: clamp(parsed, min, max) }));
+
+    const nextSettings = {
+      ...settings,
+      [key]: clamp(parsed, min, max),
+    };
+
+    setSettings(nextSettings);
+
+    if (!isRunning) {
+      const nextDurationSeconds = toSeconds(mode, nextSettings);
+      setSessionDurationSeconds(nextDurationSeconds);
+      setSecondsLeft(nextDurationSeconds);
+      setEndTimeMs(null);
+    }
   };
 
   const chooseMode = (nextMode: Mode) => {
-    setIsRunning(false);
     switchMode(nextMode, false);
     setStatusText(`Switched to ${MODE_LABELS[nextMode].toLowerCase()} mode.`);
   };
 
   const resetCurrentMode = () => {
+    const nextDurationSeconds = toSeconds(mode, settings);
     setIsRunning(false);
-    setSecondsLeft(toSeconds(mode, settings));
+    setEndTimeMs(null);
+    setSessionDurationSeconds(nextDurationSeconds);
+    setSecondsLeft(nextDurationSeconds);
     setStatusText("Timer reset for current mode.");
+  };
+
+  const toggleRunning = () => {
+    if (isRunning) {
+      setIsRunning(false);
+      setEndTimeMs(null);
+      setStatusText("Timer paused. Resume when you are ready.");
+      return;
+    }
+
+    if (secondsLeft <= 0) {
+      completeCurrentSession(true);
+      return;
+    }
+
+    const nextEndTimeMs = Date.now() + secondsLeft * 1000;
+    setIsRunning(true);
+    setEndTimeMs(nextEndTimeMs);
+    setStatusText("Timer is live and will keep counting in the background.");
   };
 
   return (
@@ -334,8 +849,11 @@ export default function PomodoroPage() {
           <CardHeader className="relative space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={mode === "focus" ? "default" : "secondary"}>{MODE_LABELS[mode]}</Badge>
+              <Badge variant="outline">Runs in background</Badge>
               <Badge variant="outline">{focusSessionsCompleted} focus sessions today</Badge>
-              <Badge variant="outline">{selectedSubjectName ? `Auto-log: ${selectedSubjectName}` : "Auto-log off"}</Badge>
+              <Badge variant="outline">
+                {selectedSubjectName ? `Auto-log: ${selectedSubjectName}` : "Auto-log off"}
+              </Badge>
               {taskLabel.trim() ? <Badge variant="outline">Task: {taskLabel.trim()}</Badge> : null}
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -395,16 +913,24 @@ export default function PomodoroPage() {
                     />
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">{MODE_LABELS[mode]}</p>
-                    <p className="font-mono text-5xl font-bold tracking-tight">{formatClock(secondsLeft)}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{Math.round(progress)}% complete</p>
+                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+                      {MODE_LABELS[mode]}
+                    </p>
+                    <p className="font-mono text-5xl font-bold tracking-tight">
+                      {formatClock(secondsLeft)}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {Math.round(progress)}% complete
+                    </p>
                   </div>
                 </div>
               </div>
 
               <div className="space-y-3">
                 <div className="rounded-xl border border-border/70 bg-card/60 p-3">
-                  <p className="text-xs uppercase tracking-[0.15em] text-muted-foreground">Current Task</p>
+                  <p className="text-xs uppercase tracking-[0.15em] text-muted-foreground">
+                    Current Task
+                  </p>
                   <Input
                     value={taskLabel}
                     onChange={(event) => setTaskLabel(event.target.value)}
@@ -414,7 +940,9 @@ export default function PomodoroPage() {
                 </div>
 
                 <div className="rounded-xl border border-border/70 bg-card/60 p-3">
-                  <p className="text-xs uppercase tracking-[0.15em] text-muted-foreground">Cycle Pulse</p>
+                  <p className="text-xs uppercase tracking-[0.15em] text-muted-foreground">
+                    Cycle Pulse
+                  </p>
                   <div className="mt-2 space-y-2">
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-muted-foreground">Focus minutes</span>
@@ -424,11 +952,15 @@ export default function PomodoroPage() {
                       <span className="text-muted-foreground">Sessions until long break</span>
                       <span className="font-semibold">{sessionsUntilLongBreak}</span>
                     </div>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted-foreground">Background timing</span>
+                      <span className="font-semibold">{isRunning ? "Active" : "Ready"}</span>
+                    </div>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => setIsRunning((prev) => !prev)}>
+                  <Button size="sm" onClick={toggleRunning}>
                     {isRunning ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                     {isRunning ? "Pause" : "Start"}
                   </Button>
@@ -449,7 +981,9 @@ export default function PomodoroPage() {
         <Card className="border-border/70 bg-card/80">
           <CardHeader className="space-y-2">
             <CardTitle className="text-lg">Session Settings</CardTitle>
-            <p className="text-sm text-muted-foreground">Customize your cadence and keep rhythm consistent.</p>
+            <p className="text-sm text-muted-foreground">
+              Customize your cadence and keep rhythm consistent.
+            </p>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
@@ -461,7 +995,9 @@ export default function PomodoroPage() {
                   min={5}
                   max={90}
                   value={settings.focusMinutes}
-                  onChange={(event) => updateNumericSetting("focusMinutes", event.target.value, 5, 90)}
+                  onChange={(event) =>
+                    updateNumericSetting("focusMinutes", event.target.value, 5, 90)
+                  }
                 />
               </div>
               <div className="space-y-2">
@@ -472,7 +1008,9 @@ export default function PomodoroPage() {
                   min={1}
                   max={30}
                   value={settings.shortBreakMinutes}
-                  onChange={(event) => updateNumericSetting("shortBreakMinutes", event.target.value, 1, 30)}
+                  onChange={(event) =>
+                    updateNumericSetting("shortBreakMinutes", event.target.value, 1, 30)
+                  }
                 />
               </div>
               <div className="space-y-2">
@@ -483,7 +1021,9 @@ export default function PomodoroPage() {
                   min={5}
                   max={60}
                   value={settings.longBreakMinutes}
-                  onChange={(event) => updateNumericSetting("longBreakMinutes", event.target.value, 5, 60)}
+                  onChange={(event) =>
+                    updateNumericSetting("longBreakMinutes", event.target.value, 5, 60)
+                  }
                 />
               </div>
               <div className="space-y-2">
@@ -494,7 +1034,9 @@ export default function PomodoroPage() {
                   min={2}
                   max={8}
                   value={settings.longBreakInterval}
-                  onChange={(event) => updateNumericSetting("longBreakInterval", event.target.value, 2, 8)}
+                  onChange={(event) =>
+                    updateNumericSetting("longBreakInterval", event.target.value, 2, 8)
+                  }
                 />
               </div>
             </div>
@@ -533,7 +1075,9 @@ export default function PomodoroPage() {
               <Checkbox
                 id="autoStartNext"
                 checked={settings.autoStartNext}
-                onCheckedChange={(checked) => setSettings((prev) => ({ ...prev, autoStartNext: checked === true }))}
+                onCheckedChange={(checked) =>
+                  setSettings((prev) => ({ ...prev, autoStartNext: checked === true }))
+                }
               />
               <Label htmlFor="autoStartNext" className="text-sm">
                 Auto-start next session
@@ -549,7 +1093,9 @@ export default function PomodoroPage() {
                 {focusSessionsCompleted} focus sessions • {focusMinutesToday} minutes logged
               </p>
               <p className="text-xs text-muted-foreground">
-                {hydrated ? "Saved locally on this browser." : "Loading saved settings..."}
+                {hydrated
+                  ? "Timer state is saved locally and resumes from real time."
+                  : "Loading saved settings..."}
               </p>
             </div>
           </CardContent>

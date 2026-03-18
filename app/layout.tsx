@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
+import { WorkspaceShell } from "@/components/navigation/workspace-shell";
 import { Toaster } from "@/components/ui/toaster";
 import "./globals.css";
 
@@ -15,8 +16,19 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "StudentHub | Your AI Study Companion",
-  description: "The all-in-one SaaS for students to manage subjects, assignments, and study sessions.",
+  title: {
+    default: "StudentHub | AI Study Workspace",
+    template: "%s | StudentHub",
+  },
+  description: "StudentHub helps students manage subjects, deadlines, notes, analytics, AI support, and focus sessions in one workspace.",
+  keywords: [
+    "student productivity",
+    "study planner",
+    "assignment tracker",
+    "pomodoro",
+    "student saas",
+    "ai study assistant",
+  ],
 };
 
 export default function RootLayout({
@@ -47,7 +59,7 @@ export default function RootLayout({
               `,
             }}
           />
-          {children}
+          <WorkspaceShell>{children}</WorkspaceShell>
           <Toaster />
         </body>
       </html>

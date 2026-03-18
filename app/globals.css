@@ -7,6 +7,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
+  --font-display: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -123,21 +124,121 @@
   body {
     min-height: 100%;
   }
+  html {
+    scroll-behavior: smooth;
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
+    position: relative;
+    isolation: isolate;
     background-image:
-      radial-gradient(60rem 40rem at 8% -10%, oklch(0.83 0.12 48 / 0.35), transparent 60%),
-      radial-gradient(50rem 35rem at 100% 0%, oklch(0.84 0.09 166 / 0.3), transparent 55%),
+      radial-gradient(70rem 44rem at 8% -12%, oklch(0.84 0.13 48 / 0.36), transparent 58%),
+      radial-gradient(54rem 38rem at 100% 0%, oklch(0.84 0.1 166 / 0.28), transparent 56%),
+      radial-gradient(36rem 20rem at 50% 100%, oklch(0.96 0.01 82 / 0.9), transparent 60%),
       linear-gradient(180deg, oklch(0.99 0.004 85), oklch(0.96 0.01 76));
     background-attachment: fixed;
   }
   .dark body {
     background-image:
-      radial-gradient(60rem 40rem at 5% -10%, oklch(0.54 0.1 48 / 0.2), transparent 60%),
-      radial-gradient(50rem 35rem at 100% 0%, oklch(0.52 0.08 166 / 0.16), transparent 55%),
+      radial-gradient(70rem 42rem at 5% -12%, oklch(0.56 0.11 48 / 0.22), transparent 58%),
+      radial-gradient(54rem 38rem at 100% 0%, oklch(0.52 0.08 166 / 0.18), transparent 56%),
+      radial-gradient(44rem 22rem at 50% 100%, oklch(0.26 0.02 35 / 0.7), transparent 60%),
       linear-gradient(180deg, oklch(0.2 0.015 35), oklch(0.16 0.012 35));
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.32;
+    background-image:
+      linear-gradient(to right, color-mix(in oklab, var(--color-border) 26%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in oklab, var(--color-border) 24%, transparent) 1px, transparent 1px);
+    background-size: 28px 28px;
+    mask-image: radial-gradient(circle at center, black, transparent 88%);
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display), sans-serif;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  h1 {
+    line-height: 0.96;
+  }
+  h2,
+  h3 {
+    line-height: 1.02;
+  }
+  input,
+  textarea,
+  button,
+  select {
+    font: inherit;
   }
   ::selection {
     @apply bg-primary/35 text-foreground;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--color-muted-foreground) 42%, transparent);
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklab, var(--color-primary) 38%, var(--color-muted-foreground) 26%);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+}
+
+@layer utilities {
+  .surface-panel {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid color-mix(in oklab, var(--color-border) 92%, transparent);
+    background:
+      radial-gradient(30rem 16rem at 0% 0%, color-mix(in oklab, var(--color-primary) 10%, transparent), transparent 60%),
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--color-card) 86%, transparent),
+        color-mix(in oklab, var(--color-card) 74%, transparent)
+      );
+    box-shadow:
+      inset 0 1px 0 color-mix(in oklab, white 12%, transparent),
+      0 24px 70px -34px rgba(15, 23, 42, 0.75);
+    backdrop-filter: blur(24px);
+  }
+
+  .surface-panel::before {
+    content: "";
+    position: absolute;
+    inset-inline: 1.5rem;
+    top: 0;
+    height: 1px;
+    background: color-mix(in oklab, white 20%, transparent);
+    pointer-events: none;
+  }
+
+  .surface-panel-strong {
+    background:
+      radial-gradient(36rem 18rem at 0% 0%, color-mix(in oklab, var(--color-primary) 14%, transparent), transparent 60%),
+      radial-gradient(32rem 18rem at 100% 0%, color-mix(in oklab, var(--color-accent) 16%, transparent), transparent 62%),
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--color-card) 92%, transparent),
+        color-mix(in oklab, var(--color-card) 78%, transparent)
+      );
   }
 }
